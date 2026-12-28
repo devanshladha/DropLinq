@@ -1,6 +1,6 @@
 # Native Discovery Sequence Diagram
 
-Detailed internal sequence of `DiscoveryModule.kt` on Android, including `ServerSocket(0)` allocation, `NsdManager` registration/discovery, and the serialized resolution queue (`resolving` lock + `ArrayDeque`) required for compatibility with older Android versions.
+Detailed internal sequence of `DiscoveryModule.kt` on Android, showing conditional registration (`advertise`) vs. browsing (`discover`), TXT `role` filtering (`peerRole == "client"`), and the serialized `NsdManager` resolution queue (`resolving` lock + `ArrayDeque`).
 
 ```mermaid
 sequenceDiagram
@@ -10,16 +10,21 @@ sequenceDiagram
     participant Sock as ServerSocket(0)
     participant NSD as Android NsdManager
 
-    Hook->>Mod: start(displayName)
+    Hook->>Mod: start(displayName, role, advertise, discover)
     Mod->>Mod: stop() (clean up prior session)
-    Mod->>Sock: new ServerSocket(0)
-    Sock-->>Mod: localPort (ephemeral port)
 
-    Mod->>NSD: registerService(info: LANShare-&lt;id&gt;, _lanshare._tcp, localPort, TXT name=displayName)
-    Mod->>NSD: discoverServices(_lanshare._tcp, PROTOCOL_DNS_SD)
+    opt advertise == true (Client tab)
+        Mod->>Sock: new ServerSocket(0)
+        Sock-->>Mod: localPort (ephemeral port)
+        Mod->>NSD: registerService(LANShare-&lt;id&gt;, _lanshare._tcp, localPort,<br/>TXT name=displayName, role=role)
+    end
+
+    opt discover == true (Host tab)
+        Mod->>NSD: discoverServices(_lanshare._tcp, PROTOCOL_DNS_SD)
+    end
 
     rect rgb(240, 248, 255)
-        Note over Mod,NSD: Peer Discovered & Serialized Resolution
+        Note over Mod,NSD: Peer Discovered & Serialized Resolution (Host tab)
         NSD-->>Mod: onServiceFound(service)
         Mod->>Mod: found(service)
         alt serviceName == myName OR !startsWith("LANShare-")
@@ -33,8 +38,8 @@ sequenceDiagram
                 alt Success
                     NSD-->>Mod: onServiceResolved(info)
                     Mod->>Mod: resolved(info): resolving = false
-                    opt info.host.hostAddress != null && serviceName in present
-                        Mod-->>Hook: emitOnDeviceFound({ id, name, host, port })
+                    opt address != null && serviceName in present && peerRole == "client"
+                        Mod-->>Hook: emitOnDeviceFound({ id, name, host, port, role })
                     end
                 else Failure
                     NSD-->>Mod: onResolveFailed(s, code)
@@ -59,9 +64,9 @@ sequenceDiagram
     rect rgb(245, 245, 245)
         Note over Hook,NSD: Teardown (Background or Unmount)
         Hook->>Mod: stop()
-        Mod->>NSD: unregisterService(registration)
-        Mod->>NSD: stopServiceDiscovery(discovery)
-        Mod->>Sock: socket.close()
+        Mod->>NSD: unregisterService(registration) (if registered)
+        Mod->>NSD: stopServiceDiscovery(discovery) (if discovering)
+        Mod->>Sock: socket.close() (if open)
         Mod->>Mod: queue.clear(), present.clear()
     end
 ```

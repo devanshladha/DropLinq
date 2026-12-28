@@ -2,61 +2,54 @@
 
 ## 1. Local Area Network (LAN) Topology
 
-Both devices connect to the same local Wi-Fi / LAN subnet. Discovery uses standard **mDNS / DNS-SD** (`_lanshare._tcp`) over UDP multicast (`224.0.0.251:5353`), while each device binds an ephemeral TCP `ServerSocket(0)` whose port is advertised in the DNS-SD SRV record for future file transfers.
+Both devices connect to the same local Wi-Fi / LAN subnet. Discovery uses **mDNS / DNS-SD** (`_lanshare._tcp`) over UDP multicast (`224.0.0.251:5353`):
+- **Client tab** (`advertise = true, discover = false`): Binds an ephemeral TCP `ServerSocket(0)` and registers `_lanshare._tcp` with TXT attributes `name="Client"` and `role="client"`.
+- **Host tab** (`advertise = false, discover = true`): Does **not** bind a `ServerSocket` or register on mDNS; it only browses `_lanshare._tcp` and displays peers whose TXT `role` is `"client"`.
 
 ```mermaid
 flowchart LR
-    subgraph DEV_A["Device A (e.g. Host / Send)"]
-        A_APP["LANShare App<br/>displayName: 'Host'"]
-        A_NSD["NsdManager<br/>Service: LANShare-&lt;idA&gt;._lanshare._tcp"]
-        A_SOCK["ServerSocket(0)<br/>TCP Port: &lt;portA&gt;"]
+    subgraph DEV_A["Device A (Host / Send Tab)"]
+        A_APP["LANShare App<br/>role: 'host'<br/>advertise: false, discover: true"]
+        A_NSD["NsdManager<br/>Browse _lanshare._tcp only"]
         A_APP --> A_NSD
-        A_APP --> A_SOCK
     end
 
     subgraph LAN["Local Wi-Fi / LAN Subnet"]
         ROUTER["Wi-Fi Router / AP<br/>(mDNS Multicast + Local Routing)"]
     end
 
-    subgraph DEV_B["Device B (e.g. Client / Receive)"]
-        B_APP["LANShare App<br/>displayName: 'Client'"]
-        B_NSD["NsdManager<br/>Service: LANShare-&lt;idB&gt;._lanshare._tcp"]
+    subgraph DEV_B["Device B (Client / Receive Tab)"]
+        B_APP["LANShare App<br/>role: 'client'<br/>advertise: true, discover: false"]
+        B_NSD["NsdManager<br/>Register: LANShare-&lt;idB&gt;._lanshare._tcp<br/>TXT: { name: 'Client', role: 'client' }"]
         B_SOCK["ServerSocket(0)<br/>TCP Port: &lt;portB&gt;"]
         B_APP --> B_NSD
         B_APP --> B_SOCK
     end
 
-    A_NSD <-->|"mDNS / DNS-SD<br/>UDP 5353 (Multicast)"| ROUTER
-    B_NSD <-->|"mDNS / DNS-SD<br/>UDP 5353 (Multicast)"| ROUTER
-    A_SOCK <-.->|"Future Direct TCP Transfer<br/>(host:port)"| B_SOCK
+    A_NSD <-->|"mDNS Browse & Resolve<br/>UDP 5353 (Multicast)"| ROUTER
+    B_NSD <-->|"mDNS Register<br/>UDP 5353 (Multicast)"| ROUTER
+    A_APP -.->|"Future Direct TCP Transfer<br/>(host:portB)"| B_SOCK
 ```
 
-## 2. Two-Device Discovery & Resolution Protocol
+## 2. Client → Host Discovery & Resolution Protocol
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant A as Device A (DiscoveryModule)
+    participant Host as Device A (Host Tab)
     participant LAN as LAN mDNS (224.0.0.251:5353)
-    participant B as Device B (DiscoveryModule)
+    participant Client as Device B (Client Tab)
 
-    Note over A: ServerSocket(0) binds portA<br/>myName = "LANShare-" + idA
-    A->>LAN: Register _lanshare._tcp<br/>Name: LANShare-idA, Port: portA, TXT: {name: "Host"}
-    A->>LAN: Browse _lanshare._tcp
+    Note over Host: advertise = false, discover = true<br/>(Does not open ServerSocket or register)
+    Host->>LAN: Browse _lanshare._tcp
 
-    Note over B: ServerSocket(0) binds portB<br/>myName = "LANShare-" + idB
-    B->>LAN: Register _lanshare._tcp<br/>Name: LANShare-idB, Port: portB, TXT: {name: "Client"}
-    B->>LAN: Browse _lanshare._tcp
+    Note over Client: advertise = true, discover = false<br/>ServerSocket(0) binds portB<br/>myName = "LANShare-" + idB
+    Client->>LAN: Register _lanshare._tcp<br/>Name: LANShare-idB, Port: portB<br/>TXT: { name: "Client", role: "client" }
 
-    LAN-->>A: PTR / SRV / TXT for LANShare-idB
-    A->>A: Filter: name != myName && startsWith("LANShare-")
-    A->>LAN: Resolve LANShare-idB (A/AAAA + SRV + TXT)
-    LAN-->>A: host = ipB, port = portB, TXT name = "Client"
-    Note over A: UI shows "Client" (ipB:portB)
-
-    LAN-->>B: PTR / SRV / TXT for LANShare-idA
-    B->>B: Filter: name != myName && startsWith("LANShare-")
-    B->>LAN: Resolve LANShare-idA (A/AAAA + SRV + TXT)
-    LAN-->>B: host = ipA, port = portA, TXT name = "Host"
-    Note over B: UI shows "Host" (ipA:portA)
+    LAN-->>Host: PTR / SRV / TXT for LANShare-idB
+    Host->>Host: Filter: name != myName && startsWith("LANShare-")
+    Host->>LAN: Resolve LANShare-idB (A/AAAA + SRV + TXT)
+    LAN-->>Host: host = ipB, port = portB, TXT = { name: "Client", role: "client" }
+    Host->>Host: Verify peerRole == "client"
+    Note over Host: Host UI shows "Client" (ipB:portB)<br/>Client UI stays empty
 ```

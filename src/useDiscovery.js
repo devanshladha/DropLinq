@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import Discovery from '../specs/NativeDiscovery';
 
-export function useDiscovery(displayName) {
+export function useDiscovery(displayName, {role, advertise, discover}) {
   const [devices, setDevices] = useState({});
 
   useEffect(() => {
@@ -20,14 +20,14 @@ export function useDiscovery(displayName) {
     // Only be visible while the app is on screen.
     const appState = AppState.addEventListener('change', state => {
       if (state === 'active') {
-        Discovery.start(displayName);
+        Discovery.start(displayName, role, advertise, discover);
       } else if (state === 'background') {
         Discovery.stop();
         setDevices({});
       }
     });
 
-    Discovery.start(displayName);
+    Discovery.start(displayName, role, advertise, discover);
 
     return () => {
       appState.remove();
@@ -35,7 +35,7 @@ export function useDiscovery(displayName) {
       lost.remove();
       Discovery.stop();
     };
-  }, [displayName]);
+  }, [displayName, role, advertise, discover]);
 
   return Object.values(devices);
 }

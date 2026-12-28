@@ -55,9 +55,11 @@ flowchart TD
         MDNS(("mDNS / DNS-SD<br/>_lanshare._tcp"))
     end
 
+    HOST -->|"start('Host', 'host', false, true)"| HOOK
+    CLIENT -->|"start('Client', 'client', true, false)"| HOOK
     HOOK -->|"start / stop / events"| SPEC
     SPEC -->|"JSI / Codegen"| MOD
-    NSD -->|"Register & Browse"| MDNS
+    NSD -->|"Client: Register | Host: Browse"| MDNS
 ```
 
 ## 2. Native & JS Class / Module Structure
@@ -66,7 +68,7 @@ flowchart TD
 classDiagram
     class NativeDiscoverySpec {
         <<TurboModule>>
-        +start(displayName: string) void
+        +start(displayName: string, role: string, advertise: boolean, discover: boolean) void
         +stop() void
         +onDeviceFound: EventEmitter~Device~
         +onDeviceLost: EventEmitter~LostDevice~
@@ -78,6 +80,7 @@ classDiagram
         +string name
         +string host
         +number port
+        +string role
     }
 
     class LostDevice {
@@ -100,7 +103,7 @@ classDiagram
         -MutableSet~String~ present
         -Boolean resolving
         +getName() String
-        +start(displayName: String) void
+        +start(displayName: String, role: String, advertise: Boolean, discover: Boolean) void
         +stop() void
         +invalidate() void
         -found(service: NsdServiceInfo) void

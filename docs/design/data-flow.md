@@ -1,12 +1,12 @@
 # Data Flow Diagram
 
-## 1. Peer Discovery Data Flow
+## 1. Peer Discovery Data Flow (Client → Host Only)
 
-Shows how peer announcements on the local network flow from `NsdManager` through the Android `DiscoveryModule` serialization queue, across the TurboModule EventEmitter, into `useDiscovery` React state, and finally to `DeviceList`.
+Only devices on the **Client** tab advertise on mDNS (`advertise = true, discover = false`). Only devices on the **Host** tab browse (`advertise = false, discover = true`), and `DiscoveryModule` filters resolved services so only peers with `role == "client"` are emitted to React Native.
 
 ```mermaid
 flowchart LR
-    LAN(("LAN mDNS<br/>_lanshare._tcp")) -->|"Service Found / Lost"| NSD["NsdManager<br/>DiscoveryListener"]
+    LAN(("LAN mDNS<br/>_lanshare._tcp")) -->|"Service Found / Lost<br/>(Host tab only)"| NSD["NsdManager<br/>DiscoveryListener"]
 
     NSD -->|"onServiceFound(info)"| FILTER{"name != myName &&<br/>startsWith('LANShare-')?"}
     FILTER -->|"No (Ignore self / others)"| DROP["Discard"]
@@ -14,7 +14,9 @@ flowchart LR
     PRESENT_ADD --> RESOLVE["resolveNext()<br/>(1 at a time)"]
     RESOLVE -->|"nsd.resolveService()"| RESOLVED["onServiceResolved(info)"]
 
-    RESOLVED -->|"Extract id, attributes['name'],<br/>hostAddress, port"| EMIT_FOUND["emitOnDeviceFound({<br/>id, name, host, port})"]
+    RESOLVED --> ROLE_CHK{"TXT role == 'client'<br/>&& in present?"}
+    ROLE_CHK -->|"No"| DROP
+    ROLE_CHK -->|"Yes"| EMIT_FOUND["emitOnDeviceFound({<br/>id, name, host, port, role})"]
 
     NSD -->|"onServiceLost(info)"| PRESENT_REM{"present.remove(serviceName)?"}
     PRESENT_REM -->|"Yes"| EMIT_LOST["emitOnDeviceLost({ id })"]
@@ -24,24 +26,24 @@ flowchart LR
 
     HOOK_FOUND --> DEVICES["Object.values(devices)"]
     HOOK_LOST --> DEVICES
-    DEVICES -->|"devices prop"| LIST["DeviceList.js<br/>SectionList"]
+    DEVICES -->|"devices prop (Host tab)"| LIST["DeviceList.js<br/>SectionList"]
 ```
 
 ## 2. AppState & Discovery Lifecycle Data Flow
 
-`useDiscovery(displayName)` ensures a device is only advertised and browsing while the app is active in the foreground.
+`useDiscovery(displayName, { role, advertise, discover })` ensures a device only advertises or browses while the app is active in the foreground.
 
 ```mermaid
 flowchart TD
-    MOUNT(["useDiscovery(displayName) Mounts"]) --> SUB["Subscribe to:<br/>onDeviceFound<br/>onDeviceLost<br/>AppState 'change'"]
-    SUB --> START1["Discovery.start(displayName)"]
+    MOUNT(["useDiscovery(displayName, options) Mounts"]) --> SUB["Subscribe to:<br/>onDeviceFound<br/>onDeviceLost<br/>AppState 'change'"]
+    SUB --> START1["Discovery.start(displayName, role, advertise, discover)"]
 
-    START1 --> ACTIVE_STATE["App in Foreground<br/>(Advertising & Browsing)"]
+    START1 --> ACTIVE_STATE["App in Foreground<br/>(Client: Advertising | Host: Browsing)"]
 
     ACTIVE_STATE -->|"AppState -> 'background'"| BG["Discovery.stop()<br/>setDevices({})"]
-    BG -->|"AppState -> 'active'"| START2["Discovery.start(displayName)"]
+    BG -->|"AppState -> 'active'"| START2["Discovery.start(displayName, role, advertise, discover)"]
     START2 --> ACTIVE_STATE
 
-    ACTIVE_STATE -->|"Component Unmount /<br/>displayName changes"| CLEANUP["Remove listeners<br/>Discovery.stop()"]
+    ACTIVE_STATE -->|"Component Unmount /<br/>Tab Switch"| CLEANUP["Remove listeners<br/>Discovery.stop()"]
     BG -->|"Component Unmount"| CLEANUP
 ```

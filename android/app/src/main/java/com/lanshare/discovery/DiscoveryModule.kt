@@ -35,36 +35,41 @@ class DiscoveryModule(context: ReactApplicationContext) : NativeDiscoverySpec(co
   override fun getName() = NAME
 
   @Synchronized
-  override fun start(displayName: String) {
+  override fun start(displayName: String, role: String, advertise: Boolean, discover: Boolean) {
     stop()
     // Port 0 means "any free port". Transfers will connect here later.
-    val server = ServerSocket(0).also { socket = it }
-    val info = NsdServiceInfo().apply {
-      serviceName = myName
-      serviceType = TYPE
-      port = server.localPort
-      setAttribute("name", displayName)
+    if (advertise) {
+      val server = ServerSocket(0).also { socket = it }
+      val info = NsdServiceInfo().apply {
+        serviceName = myName
+        serviceType = TYPE
+        port = server.localPort
+        setAttribute("name", displayName)
+        setAttribute("role", role)
+      }
+
+      val register = object : NsdManager.RegistrationListener {
+        override fun onServiceRegistered(s: NsdServiceInfo) {}
+        override fun onServiceUnregistered(s: NsdServiceInfo) {}
+        override fun onRegistrationFailed(s: NsdServiceInfo, code: Int) { Log.w(TAG, "register failed $code") }
+        override fun onUnregistrationFailed(s: NsdServiceInfo, code: Int) {}
+      }
+      registration = register
+      nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, register)
     }
 
-    val register = object : NsdManager.RegistrationListener {
-      override fun onServiceRegistered(s: NsdServiceInfo) {}
-      override fun onServiceUnregistered(s: NsdServiceInfo) {}
-      override fun onRegistrationFailed(s: NsdServiceInfo, code: Int) { Log.w(TAG, "register failed $code") }
-      override fun onUnregistrationFailed(s: NsdServiceInfo, code: Int) {}
+    if (discover) {
+      val listener = object : NsdManager.DiscoveryListener {
+        override fun onDiscoveryStarted(type: String) {}
+        override fun onDiscoveryStopped(type: String) {}
+        override fun onStartDiscoveryFailed(type: String, code: Int) { Log.w(TAG, "discovery failed $code") }
+        override fun onStopDiscoveryFailed(type: String, code: Int) {}
+        override fun onServiceFound(service: NsdServiceInfo) = found(service)
+        override fun onServiceLost(service: NsdServiceInfo) = lost(service)
+      }
+      discovery = listener
+      nsd.discoverServices(TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
     }
-    registration = register
-    nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, register)
-
-    val discover = object : NsdManager.DiscoveryListener {
-      override fun onDiscoveryStarted(type: String) {}
-      override fun onDiscoveryStopped(type: String) {}
-      override fun onStartDiscoveryFailed(type: String, code: Int) { Log.w(TAG, "discovery failed $code") }
-      override fun onStopDiscoveryFailed(type: String, code: Int) {}
-      override fun onServiceFound(service: NsdServiceInfo) = found(service)
-      override fun onServiceLost(service: NsdServiceInfo) = lost(service)
-    }
-    discovery = discover
-    nsd.discoverServices(TYPE, NsdManager.PROTOCOL_DNS_SD, discover)
   }
 
   @Synchronized
@@ -116,13 +121,15 @@ class DiscoveryModule(context: ReactApplicationContext) : NativeDiscoverySpec(co
   private fun resolved(info: NsdServiceInfo?) {
     resolving = false
     val address = info?.host?.hostAddress
-    if (info != null && address != null && info.serviceName in present) {
+    val peerRole = info?.attributes?.get("role")?.toString(Charsets.UTF_8)
+    if (info != null && address != null && info.serviceName in present && peerRole != null && peerRole == "client") {
       val id = info.serviceName.removePrefix(PREFIX)
       emitOnDeviceFound(Arguments.createMap().apply {
         putString("id", id)
         putString("name", info.attributes["name"]?.toString(Charsets.UTF_8) ?: id)
         putString("host", address)
         putInt("port", info.port)
+        putString("role", peerRole)
       })
     }
     resolveNext()
