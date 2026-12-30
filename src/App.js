@@ -11,20 +11,31 @@ import {
 } from 'react-native-safe-area-context';
 import Home from './screens/Home';
 import { useColors } from '@/ui/theme/color';
-import React, {useEffect} from 'react';
+import {useEffect, useState} from 'react';
 import Transfer from '../specs/NativeTransfer';
+import { Alert } from 'react-native';
 
 function App() {
   const isDarkMode = useColorScheme() === 'dark';
   const colors = useColors();
 
+  const [post, setPort] = useState()
+
   useEffect(() => {
     const sub = Transfer.onOfferReceived(offer => {
-      console.log('offer', offer);
-      Transfer.respond(offer.transferId, true); // temporary auto-accept
+      const reply = ok => Transfer.respond(offer.transferId, ok);
+      Alert.alert(`${offer.from} wants to send`, `${offer.fileName} (${offer.size} Bytes)`, [
+        {text: 'Decline', onPress: () => reply(false)},
+        {text: 'Accept', onPress: () => reply(true)},
+      ], {
+        cancelable: false
+      });
+      const answer = Transfer.onOfferAnswered(answer => {
+        Alert.alert(`Transfer: `, answer.result)
+      });
+      setPort(Transfer.listen(Platform.constants.Model));
+      return() => { offer.remove(); answer.remove(); Transfer.stop();};
     });
-    console.log('port', Transfer.listen('phone'));
-    return () => { sub.remove(); Transfer.stop(); };
   }, []);
 
   return (

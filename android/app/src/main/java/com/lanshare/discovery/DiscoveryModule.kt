@@ -35,7 +35,7 @@ class DiscoveryModule(context: ReactApplicationContext) : NativeDiscoverySpec(co
   override fun getName() = NAME
 
   @Synchronized
-  override fun start(displayName: String, role: String, advertise: Boolean, discover: Boolean) {
+  override fun start(displayName: String, port: Double, role: String, advertise: Boolean, discover: Boolean) {
     stop()
     // Port 0 means "any free port". Transfers will connect here later.
     if (advertise) {
@@ -43,7 +43,7 @@ class DiscoveryModule(context: ReactApplicationContext) : NativeDiscoverySpec(co
       val info = NsdServiceInfo().apply {
         serviceName = myName
         serviceType = TYPE
-        port = server.localPort
+        port = port.toInt()
         setAttribute("name", displayName)
         setAttribute("role", role)
       }

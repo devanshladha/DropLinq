@@ -6,6 +6,7 @@ export type LostDevice = {id: string};
 
 export interface Spec extends TurboModule {
   start(displayName: string,
+    port: number,
     role: string,
     advertise: boolean,
     discover: boolean,
