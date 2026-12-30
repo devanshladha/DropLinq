@@ -9,12 +9,23 @@ import {
   SafeAreaProvider,
   SafeAreaView,
 } from 'react-native-safe-area-context';
-import Home from './src/screens/Home';
+import Home from './screens/Home';
 import { useColors } from '@/ui/theme/color';
+import React, {useEffect} from 'react';
+import Transfer from '../specs/NativeTransfer';
 
 function App() {
   const isDarkMode = useColorScheme() === 'dark';
   const colors = useColors();
+
+  useEffect(() => {
+    const sub = Transfer.onOfferReceived(offer => {
+      console.log('offer', offer);
+      Transfer.respond(offer.transferId, true); // temporary auto-accept
+    });
+    console.log('port', Transfer.listen('phone'));
+    return () => { sub.remove(); Transfer.stop(); };
+  }, []);
 
   return (
     <SafeAreaProvider>
