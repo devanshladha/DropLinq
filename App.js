@@ -9,7 +9,7 @@ import {
   SafeAreaProvider,
   SafeAreaView,
 } from 'react-native-safe-area-context';
-import Home from './screens/Home';
+import Home from './src/screens/Home';
 import { useColors } from '@/ui/theme/color';
 
 function App() {

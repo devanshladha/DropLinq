@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.13)
+project(appmodules)
+include(${REACT_ANDROID_DIR}/cmake-utils/ReactNative-application.cmake)
+add_subdirectory(../../../../../core core_build)
+target_sources(${CMAKE_PROJECT_NAME} PRIVATE ../../../../../shared/NativeTransferModule.cpp)
+target_include_directories(${CMAKE_PROJECT_NAME} PUBLIC ../../../../../shared)
+target_link_libraries(${CMAKE_PROJECT_NAME} engine)
