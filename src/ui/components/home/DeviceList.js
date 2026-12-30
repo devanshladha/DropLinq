@@ -1,7 +1,7 @@
-import { View, SectionList, Text, StyleSheet } from "react-native";
+import { View, SectionList, Text, Pressable, StyleSheet } from "react-native";
 import { useColors } from "@/ui/theme/color";
 
-export default function DeviceList({ title, devices, emptyText = "Searching for devices..." }) {
+export default function DeviceList({ title, devices, onDevicePress, emptyText = "Searching for devices..." }) {
     const colors = useColors();
 
     const sections = [
@@ -23,7 +23,8 @@ export default function DeviceList({ title, devices, emptyText = "Searching for 
                     </Text>
                 )}
                 renderItem={({ item }) => (
-                    <View
+                    <Pressable
+                        onPress={() => onDevicePress?.(item)}
                         style={[
                             styles.card,
                             {
@@ -38,7 +39,7 @@ export default function DeviceList({ title, devices, emptyText = "Searching for 
                         <Text style={[styles.deviceMeta, { color: colors.textMuted }]}>
                             {item.host}:{item.port}
                         </Text>
-                    </View>
+                    </Pressable>
                 )}
                 ListEmptyComponent={
                     <View

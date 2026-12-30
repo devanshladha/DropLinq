@@ -3,7 +3,7 @@ import { Host, Client } from "@/ui/components/home";
 import { useColors } from "@/ui/theme/color";
 import { View, Pressable, Text, StyleSheet } from "react-native";
 
-export default function Home() {
+export default function Home({ port }) {
     const [state, setState] = useState("host");
     const colors = useColors();
 
@@ -64,7 +64,7 @@ export default function Home() {
                 </Pressable>
             </View>
             <View style={style.action_view}>
-                {state === "host" ? <Host /> : <Client />}
+                {state === "host" ? <Host /> : <Client port={port} />}
             </View>
         </View>
     );
