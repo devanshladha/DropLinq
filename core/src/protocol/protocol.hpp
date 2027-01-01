@@ -11,7 +11,7 @@ namespace lanshare {
 inline constexpr std::uint32_t kMaxFrame = 1u << 20;  // 1 MiB
 inline constexpr std::uint64_t kVersion = 1;
 
-enum class Type { Hello, Offer, Accept, Decline, Cancel, Error };
+enum class Type { Hello, Offer, Accept, Decline, Cancel, Error, Done };
 
 struct FileInfo {
   std::string name;
@@ -63,4 +63,4 @@ class Session {
   std::string cancelledId_;
 };
 
-} 
+}  // namespace lanshare

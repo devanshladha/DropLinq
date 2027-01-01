@@ -13,6 +13,7 @@ import Home from './screens/Home';
 import { useColors } from '@/ui/theme/color';
 import { useEffect, useState } from 'react';
 import Transfer from '../specs/NativeTransfer';
+import Discovery from '../specs/NativeDiscovery';
 
 function App() {
   const isDarkMode = useColorScheme() === 'dark';
@@ -35,8 +36,10 @@ function App() {
     });
     const answerSub = Transfer.onOfferAnswered(answer => {
       Alert.alert('Transfer', answer.result);
+      if (answer.result === 'completed') Discovery.scanDownloads();
     });
     setPort(Transfer.listen(Platform.constants?.Model ?? 'Phone'));
+    Transfer.setDownloadDir(Discovery.getDownloadDir());
     return () => {
       offerSub.remove();
       answerSub.remove();

@@ -6,7 +6,7 @@ export function useDiscovery(displayName, { port = 0, role, advertise, discover 
   const [devices, setDevices] = useState({});
 
   useEffect(() => {
-    if (advertise && port == null) {
+    if (advertise && !port) {
       return;
     }
 

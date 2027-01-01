@@ -1,8 +1,12 @@
-// Goes in: core/src/transfer/engine.cpp
 #include "transfer/engine.hpp"
 
-#include <array>
+#include <algorithm>
 #include <asio.hpp>
+#include <blake3.h>
+#include <filesystem>
+#include <fstream>
+#include <vector>
+#include <cstdio>
 #include <chrono>
 #include <deque>
 #include <future>
@@ -12,6 +16,7 @@
 
 namespace lanshare {
 namespace {
+namespace fs = std::filesystem;
 using asio::ip::tcp;
 using namespace std::chrono_literals;
 struct Connection;
@@ -23,6 +28,7 @@ struct Engine::Impl {
   tcp::acceptor acceptor{io};
   std::set<std::shared_ptr<Connection>> connections;
   std::string name;
+  std::string downloadDir;
   std::function<void(const Offer&)> onOffer;
   std::function<void(const Answer&)> onAnswer;
   std::thread thread;
@@ -57,11 +63,30 @@ struct Connection : std::enable_shared_from_this<Connection> {
   Side me;
   Session session;
   FrameDecoder decoder;
-  std::array<char, 4096> chunk{};
+  std::vector<char> chunk = std::vector<char>(256 * 1024);
   std::deque<std::string> outbox;
   std::string id, peerName;
   FileInfo file;
   bool reported = false, finishing = false, closed = false;
+
+  std::string path;  // host: file to send
+  
+  std::FILE* in = nullptr;
+  ~Connection() { if (in) std::fclose(in); }
+
+  void openSource() {
+    if (path.empty()) return;
+    if (path.rfind("fd:", 0) == 0) in = fdopen(std::stoi(path.substr(3)), "rb");
+    else in = std::fopen(path.c_str(), "rb");
+  }
+
+  std::ofstream out;
+  fs::path part, target;  // client: temporary and final names
+  std::vector<char> block;
+  std::string tail;  // the hash that follows the file bytes
+  std::uint64_t left = 0;
+  bool receiving = false;
+  blake3_hasher hasher{};
 
   Connection(Engine::Impl& o, tcp::socket s, Side side)
       : owner(o), socket(std::move(s)), timer(o.io), me(side) {}
@@ -79,6 +104,11 @@ struct Connection : std::enable_shared_from_this<Connection> {
     timer.cancel();
     asio::error_code ignored;
     socket.close(ignored);
+    if (!part.empty()) {  // unfinished download
+      out.close();
+      std::error_code removeError;
+      fs::remove(part, removeError);
+    }
     report(reason);
     owner.connections.erase(self);
   }
@@ -124,12 +154,93 @@ struct Connection : std::enable_shared_from_this<Connection> {
     });
   }
 
+  void fail(const std::string& why) {
+    Message m = make(Type::Error);
+    m.code = "transfer";
+    m.text = why;
+    send(m);
+    report("failed: " + why);
+    finish();
+  }
+
+  void startSending() {
+    if (!in) return fail("sender cannot open the file");
+    blake3_hasher_init(&hasher);
+    left = file.size;
+    block.resize(256 * 1024);
+    sendBlock();
+  }
+
+  void sendBlock() {
+    expire(30s);  // idle limit, restarted for every block
+    std::size_t size = static_cast<std::size_t>(std::min<std::uint64_t>(left, block.size()));
+    const bool last = size == 0;
+    if (last) {
+      size = BLAKE3_OUT_LEN;
+      blake3_hasher_finalize(&hasher, reinterpret_cast<std::uint8_t*>(block.data()), size);
+    } else {
+      if (std::fread(block.data(), 1, size, in) != size) return close("failed: file changed");
+      blake3_hasher_update(&hasher, block.data(), size);
+      left -= size;
+    }
+    asio::async_write(socket, asio::buffer(block.data(), size),
+                      [self = shared_from_this(), last](asio::error_code error, std::size_t) {
+      if (self->closed || self->finishing) return;
+      if (error) return self->close("failed: connection lost");
+      if (!last) self->sendBlock();  // otherwise wait for DONE
+    });
+  }
+
+  void startReceiving() {
+    target = fs::path(owner.downloadDir) / file.name;
+    std::error_code ignored;
+    if (fs::exists(target, ignored)) {  // never overwrite
+      target = fs::path(owner.downloadDir) / (id + "-" + file.name);
+    }
+    part = target;
+    part += ".part";
+    out.open(part, std::ios::binary);
+    if (!out) return fail("receiver cannot create the file");
+    blake3_hasher_init(&hasher);
+    left = file.size;
+    receiving = true;
+    expire(30s);
+  }
+
+  void consume(const char* data, std::size_t size) {
+    expire(30s);
+    const auto take = static_cast<std::size_t>(std::min<std::uint64_t>(left, size));
+    out.write(data, static_cast<std::streamsize>(take));
+    if (!out) return fail("receiver cannot write (disk full?)");
+    blake3_hasher_update(&hasher, data, take);
+    left -= take;
+    tail.append(data + take, size - take);
+    if (left > 0 || tail.size() < BLAKE3_OUT_LEN) return;
+
+    receiving = false;
+    out.close();
+    std::string hash(BLAKE3_OUT_LEN, '\0');
+    blake3_hasher_finalize(&hasher, reinterpret_cast<std::uint8_t*>(hash.data()), hash.size());
+    if (!out || tail != hash) return fail("file is corrupt");
+    std::error_code error;
+    fs::rename(part, target, error);
+    if (error) return fail("cannot save the file");
+    part.clear();
+    send(make(Type::Done, id));
+    report("completed");
+    finish();
+  }
+
   void read() {
     if (closed) return;
     socket.async_read_some(asio::buffer(chunk),
                            [self = shared_from_this()](asio::error_code error, std::size_t size) {
       if (self->closed) return;
       if (error) return self->close("failed: disconnected");
+      if (self->receiving) {
+        self->consume(self->chunk.data(), size);
+        return self->read();  // read() does nothing once closed
+      }
       self->decoder.feed(self->chunk.data(), size);
       const Side other = self->me == Side::Host ? Side::Client : Side::Host;
       while (auto payload = self->decoder.next()) {
@@ -169,10 +280,16 @@ void Engine::Impl::handle(Connection& c, const Message& m) {
     c.send(reply);
   } else if (m.type == Type::Offer) {
     c.id = m.transferId;
+    c.file = m.files.front();
     c.expire(60s);
     onOffer({c.id, c.peerName, m.files});
+  } else if (m.type == Type::Accept && !c.path.empty()) {
+    c.startSending();
   } else if (m.type == Type::Accept || m.type == Type::Decline) {
     c.report(m.type == Type::Accept ? "accepted" : "declined");
+    c.finish();
+  } else if (m.type == Type::Done) {
+    c.report("completed");
     c.finish();
   }
 }
@@ -221,12 +338,15 @@ std::uint16_t Engine::listen(std::uint16_t port) {
   });
 }
 
-std::string Engine::sendOffer(const std::string& ip, std::uint16_t port, FileInfo file) {
+std::string Engine::sendOffer(const std::string& ip, std::uint16_t port, FileInfo file,
+                              std::string path) {
   const std::string id = std::to_string(std::random_device{}());
-  asio::post(impl_->io, [impl = impl_.get(), id, ip, port, file] {
+  asio::post(impl_->io, [impl = impl_.get(), id, ip, port, file, path] {
     auto c = std::make_shared<Connection>(*impl, tcp::socket(impl->io), Side::Host);
     c->id = id;
     c->file = file;
+    c->path = path;
+    c->openSource();
     impl->connections.insert(c);
 
     asio::error_code error;
@@ -258,12 +378,17 @@ void Engine::respond(const std::string& transferId, bool accept) {
       const auto c = found;  // finish() may remove it from the set
       Message reply = make(accept ? Type::Accept : Type::Decline, transferId);
       if (!accept) reply.reason = "declined by user";
-      c->reported = true;
       c->send(reply);
+      if (accept && !impl->downloadDir.empty()) return c->startReceiving();
+      c->reported = true;
       c->finish();
       return;
     }
   });
+}
+
+void Engine::setDownloadDir(std::string dir) {
+  impl_->run([this, &dir] { impl_->downloadDir = std::move(dir); });
 }
 
 void Engine::stop() {

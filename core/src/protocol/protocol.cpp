@@ -7,7 +7,7 @@ namespace {
 
 using nlohmann::json;
 
-constexpr const char* kNames[] = {"HELLO", "OFFER", "ACCEPT", "DECLINE", "CANCEL", "ERROR"};
+constexpr const char* kNames[] = {"HELLO", "OFFER", "ACCEPT", "DECLINE", "CANCEL", "ERROR", "DONE"};
 constexpr std::size_t kMaxText = 255;
 constexpr std::size_t kMaxFiles = 1000;
 
@@ -62,6 +62,7 @@ std::string encodeFrame(const Message& m) {
       break;
     case Type::Accept:
     case Type::Cancel:
+    case Type::Done:
       j["transferId"] = m.transferId;
       break;
     case Type::Decline:
@@ -105,6 +106,9 @@ std::optional<Message> parseMessage(std::string_view payload) {
     ok = readString(j, "transferId", m.transferId) && readString(j, "reason", m.reason);
   } else if (type == "CANCEL") {
     m.type = Type::Cancel;
+    ok = readString(j, "transferId", m.transferId);
+  } else if (type == "DONE") {
+    m.type = Type::Done;
     ok = readString(j, "transferId", m.transferId);
   } else if (type == "ERROR") {
     m.type = Type::Error;
@@ -171,6 +175,11 @@ bool Session::apply(const Message& m, Side from) {
       }
       [[fallthrough]];
     case State::Accepted:
+      if (state_ == State::Accepted && m.type == Type::Done && from == Side::Client &&
+          sameTransfer) {
+        state_ = State::Ready;
+        return true;
+      }
       if (m.type != Type::Cancel || !sameTransfer) return false;
       cancelledId_ = transferId_;
       state_ = State::Ready;
@@ -181,4 +190,4 @@ bool Session::apply(const Message& m, Side from) {
   return false;
 }
 
-}
+}  // namespace lanshare

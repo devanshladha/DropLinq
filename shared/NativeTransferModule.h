@@ -23,7 +23,8 @@ class NativeTransferModule : public NativeTransferCxxSpec<NativeTransferModule> 
 
   double listen(jsi::Runtime& rt, std::string deviceName);
   std::string sendOffer(jsi::Runtime& rt, std::string host, double port,
-                        std::string fileName, double size);
+                        std::string fileName, double size, std::string path);
+  void setDownloadDir(jsi::Runtime& rt, std::string dir);
   void respond(jsi::Runtime& rt, std::string transferId, bool accept);
   void stop(jsi::Runtime& rt);
 

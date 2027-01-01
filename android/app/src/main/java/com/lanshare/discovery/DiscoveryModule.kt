@@ -1,11 +1,15 @@
 package com.lanshare.discovery
 
 import android.content.Context
+import android.net.Uri
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.os.Build
+import android.os.Environment
 import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.ReactApplicationContext
+import java.io.File
 import java.net.ServerSocket
 import java.util.UUID
 
@@ -86,6 +90,25 @@ class DiscoveryModule(context: ReactApplicationContext) : NativeDiscoverySpec(co
   override fun invalidate() {
     stop()
     super.invalidate()
+  }
+  
+  override fun openFile(uri: String): Double =
+  reactApplicationContext.contentResolver
+    .openFileDescriptor(Uri.parse(uri), "r")!!
+    .detachFd().toDouble()
+
+  override fun getDownloadDir(): String {
+    val base = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+      Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+    else reactApplicationContext.getExternalFilesDir(null)
+    return File(base, "LANShare").apply { mkdirs() }.absolutePath
+  }
+  
+  override fun scanDownloads() {
+    val paths = File(getDownloadDir()).listFiles()
+      ?.filter { it.isFile && !it.name.endsWith(".part") }
+      ?.map { it.absolutePath }?.toTypedArray() ?: return
+    MediaScannerConnection.scanFile(reactApplicationContext, paths, null, null)
   }
 
   @Synchronized

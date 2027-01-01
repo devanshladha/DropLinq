@@ -12,6 +12,9 @@ export interface Spec extends TurboModule {
     discover: boolean,
   ): void;
   stop(): void;
+  openFile(uri: string): number;
+  getDownloadDir(): string;
+  scanDownloads(): void;
   readonly onDeviceFound: CodegenTypes.EventEmitter<Device>;
   readonly onDeviceLost: CodegenTypes.EventEmitter<LostDevice>;
 }

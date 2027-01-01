@@ -1,4 +1,3 @@
-// Goes in: core/src/transfer/engine.hpp
 #pragma once
 #include <cstdint>
 #include <functional>
@@ -30,7 +29,10 @@ class Engine {
   ~Engine();  // never destroy the engine from inside a callback
 
   std::uint16_t listen(std::uint16_t port = 0);  // returns the real port
-  std::string sendOffer(const std::string& ip, std::uint16_t port, FileInfo file);
+  // With a path, the file is sent after ACCEPT. Without one, offer only.
+  std::string sendOffer(const std::string& ip, std::uint16_t port, FileInfo file,
+                        std::string path = {});
+  void setDownloadDir(std::string dir);  // needed to receive file bytes
   void respond(const std::string& transferId, bool accept);
   void stop();  // closes everything; listen() can be called again
 

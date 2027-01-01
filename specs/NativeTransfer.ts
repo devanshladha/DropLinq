@@ -14,7 +14,8 @@ export interface Answer {
 
 export interface Spec extends TurboModule {
   listen(deviceName: string): number;
-  sendOffer(host: string, port: number, fileName: string, size: number): string;
+  sendOffer(host: string, port: number, fileName: string, size: number, path: string): string;
+  setDownloadDir(dir: string): void;
   respond(transferId: string, accept: boolean): void;
   stop(): void;
   readonly onOfferReceived: CodegenTypes.EventEmitter<Offer>;
