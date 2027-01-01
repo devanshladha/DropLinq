@@ -1,22 +1,19 @@
 # Native Discovery Sequence Diagram
 
-Detailed internal sequence of `DiscoveryModule.kt` on Android, showing conditional registration (`advertise`) vs. browsing (`discover`), TXT `role` filtering (`peerRole == "client"`), and the serialized `NsdManager` resolution queue (`resolving` lock + `ArrayDeque`).
+Detailed internal sequence of `DiscoveryModule.kt` on Android, showing conditional registration (`advertise`) with the `Engine` port from `Transfer.listen()`, browsing (`discover`), TXT `role` filtering (`peerRole == "client"`), and the serialized `NsdManager` resolution queue (`resolving` lock + `ArrayDeque`).
 
 ```mermaid
 sequenceDiagram
     autonumber
     participant Hook as useDiscovery.js
     participant Mod as DiscoveryModule.kt
-    participant Sock as ServerSocket(0)
     participant NSD as Android NsdManager
 
-    Hook->>Mod: start(displayName, role, advertise, discover)
+    Hook->>Mod: start(displayName, port, role, advertise, discover)
     Mod->>Mod: stop() (clean up prior session)
 
-    opt advertise == true (Client tab)
-        Mod->>Sock: new ServerSocket(0)
-        Sock-->>Mod: localPort (ephemeral port)
-        Mod->>NSD: registerService(LANShare-&lt;id&gt;, _lanshare._tcp, localPort,<br/>TXT name=displayName, role=role)
+    opt advertise == true (Client tab, port > 0)
+        Mod->>NSD: registerService(LANShare-&lt;id&gt;, _lanshare._tcp, port.toInt(),<br/>TXT name=displayName, role=role)
     end
 
     opt discover == true (Host tab)
@@ -66,7 +63,6 @@ sequenceDiagram
         Hook->>Mod: stop()
         Mod->>NSD: unregisterService(registration) (if registered)
         Mod->>NSD: stopServiceDiscovery(discovery) (if discovering)
-        Mod->>Sock: socket.close() (if open)
         Mod->>Mod: queue.clear(), present.clear()
     end
 ```
